@@ -1,0 +1,278 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ray tracer: fit a velocity model</title>
+<style>
+  :root {
+    --blue: #004488; --red: #BB5566; --yellow: #DDAA33;
+    --ink: #1f2328; --muted: #5b636c; --line: #d6dbe1; --soft: #f4f6f9;
+    font-size: 16px;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; }
+  body {
+    display: flex; flex-direction: column; min-height: 100vh;
+    font-family: system-ui, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    color: var(--ink); background: #fff;
+  }
+  .question-pick { display: flex; align-items: center; gap: 7px; font-size: 0.95rem; color: var(--muted);
+                   margin: 0 0 8px; }
+  #question { font: inherit; font-size: 1rem; font-weight: 600; color: var(--ink); padding: 3px 6px;
+              border: 1.5px solid var(--blue); border-radius: 5px; background: #fff; }
+  button {
+    font: inherit; font-size: 0.92rem; padding: 5px 11px; border-radius: 5px; cursor: pointer;
+    border: 1px solid #b8c0c9; background: #fff; color: var(--ink);
+  }
+  button:hover:not(:disabled) { background: var(--soft); }
+  button:disabled { opacity: 0.45; cursor: default; }
+  button.primary { background: var(--blue); border-color: var(--blue); color: #fff; font-weight: 600;
+                   font-size: 1.02rem; padding: 7px 20px; }
+  button.primary:hover { background: #00366d; }
+  button.primary.pulse { box-shadow: 0 0 0 3px rgba(0, 68, 136, 0.28); }
+  button.active { background: var(--yellow); border-color: #b88a1d; color: #2b2100; font-weight: 600; }
+  button.active:hover:not(:disabled) { background: #e6bb55; }
+
+  .app { flex: 1; min-height: 0; display: grid; grid-template-columns: 360px minmax(0, 1fr); gap: 12px;
+         padding: 10px 12px 12px; }
+  .controls { min-height: 0; overflow-y: auto; padding-right: 4px; }
+  .controls-top { position: sticky; top: 0; z-index: 2; background: #fff; padding: 0 0 8px;
+                  border-bottom: 1px solid var(--line); margin-bottom: 8px; }
+  .actions { display: flex; align-items: center; gap: 10px; }
+  .actions label { font-size: 0.95rem; display: flex; align-items: center; gap: 4px; }
+  .actions #reset { margin-left: auto; }
+
+  .layer { border: 1px solid var(--line); border-radius: 6px; margin-bottom: 8px; padding: 6px 9px 7px; }
+  .layer.off { background: var(--soft); padding-bottom: 6px; }
+  .layer.off .layer-body { display: none; }
+  .layer.half { border-color: #a9b9cc; background: #fbfcfe; }
+  .layer-head { display: flex; justify-content: space-between; align-items: center; font-weight: 600; }
+  .layer-on { display: flex; align-items: center; gap: 6px; cursor: pointer; }
+  .layer-role { font-weight: 400; font-size: 0.85rem; color: var(--muted); }
+  .ctl-row { display: grid; grid-template-columns: 88px minmax(0, 1fr) 72px 52px; align-items: center; gap: 6px;
+             margin: 4px 0; }
+  .ctl-label { font-size: 0.9rem; }
+  .ctl-unit { font-size: 0.78rem; color: var(--muted); line-height: 1.1; }
+  input[type=range] { width: 100%; accent-color: var(--blue); margin: 0; }
+  input[type=number] { width: 72px; font: inherit; font-size: 0.9rem; padding: 2px 4px; text-align: right;
+                       border: 1px solid #b8c0c9; border-radius: 4px; font-variant-numeric: tabular-nums; }
+  input:disabled { opacity: 0.55; }
+  .cont-row { display: block; font-size: 0.88rem; padding-left: 94px; margin: 0 0 2px; }
+  .cont-row label { display: flex; align-items: center; gap: 5px; cursor: pointer; }
+  .layer-info { font-size: 0.86rem; color: var(--muted); margin-top: 4px; line-height: 1.4; }
+  .layer-info b { color: var(--ink); font-weight: 600; }
+  .nojump { color: #7a5c00; }
+  .warn { color: #9a3b00; }
+
+  .plots { min-height: 0; display: grid; grid-template-columns: 230px minmax(0, 1fr);
+           grid-template-rows: minmax(200px, 0.85fr) minmax(320px, 1.5fr); gap: 10px; }
+  .panel { border: 1px solid var(--line); border-radius: 6px; display: flex; flex-direction: column; min-width: 0;
+           min-height: 0; background: #fff; }
+  .panel-title { height: 36px; flex: none; display: flex; align-items: center; gap: 12px; padding: 0 10px;
+                 border-bottom: 1px solid var(--line); font-weight: 600; font-size: 0.95rem; white-space: nowrap;
+                 overflow: hidden; }
+  .panel-title label { font-weight: 400; font-size: 0.88rem; display: flex; align-items: center; gap: 4px; }
+  .panel-title .muted-label { font-weight: 400; font-size: 0.85rem; color: var(--muted); }
+  .title-hint { font-weight: 400; font-size: 0.82rem; color: var(--muted); min-width: 0; flex: 0 1 auto;
+                white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .keep-hidden { margin-left: auto; display: inline-flex; align-items: center; gap: 5px; cursor: pointer; white-space: nowrap; }
+  .keep-hidden input { margin: 0 1px 0 0; }
+  .readout { margin-left: auto; flex: none; font-weight: 400; font-size: 0.85rem; color: var(--muted);
+             font-variant-numeric: tabular-nums; }
+  .plot { flex: 1; min-height: 0; position: relative; }
+  .plot-svg { position: absolute; inset: 0; display: block; touch-action: none; user-select: none; }
+  #plot-tx .plot-svg { cursor: zoom-in; }
+  #plot-tx .plot-svg.mode-click { cursor: crosshair; }
+  .panel-foot { flex: none; font-size: 0.82rem; color: var(--muted); padding: 4px 10px 6px; display: flex;
+                flex-wrap: wrap; gap: 3px 18px; justify-content: space-between; align-items: center;
+                border-top: 1px solid var(--line); }
+
+  .side-col { display: flex; flex-direction: column; gap: 10px; min-height: 0; min-width: 0; }
+  #prof-panel { flex: 1 1 0; min-height: 200px; }
+  #misfit-panel { flex: 0 1 auto; max-height: 45%; min-height: 120px; }
+  #tools-panel { margin-top: 2px; }
+  .side { overflow-y: auto; padding: 0; }
+  .side .panel-title { position: sticky; top: 0; background: #fff; z-index: 1; }
+  .side section:last-child { border-bottom: none; }
+  .sw.head { width: 18px; height: 0; border-top: 2.2px dashed #228833; }
+  .sw.shadow { width: 14px; height: 11px; background: rgba(136, 136, 136, 0.3); }
+  .side section { padding: 8px 10px; border-bottom: 1px solid var(--line); }
+  .side h2 { font-size: 0.95rem; margin: 0 0 6px; display: flex; align-items: center; gap: 8px; }
+  .side select { font: inherit; font-size: 0.88rem; padding: 2px 4px; }
+  .mis-main { font-size: 1.9rem; font-weight: 700; color: var(--blue); font-variant-numeric: tabular-nums; }
+  .mis-main.stale { color: #9aa3ad; }
+  .mis-sub, .mis-note, .mis-stale { font-size: 0.85rem; color: var(--muted); margin-top: 3px; line-height: 1.35; }
+  .mis-miss { font-size: 0.85rem; color: #9a3b00; margin-top: 4px; line-height: 1.35; }
+  .muted { color: var(--muted); font-size: 0.87rem; margin: 2px 0; line-height: 1.35; }
+  .slope-btns { display: flex; gap: 8px; margin-bottom: 6px; }
+  .slope-btns button { white-space: nowrap; }
+  .slope-list { list-style: none; padding: 0; margin: 2px 0; }
+  .slope-list li { display: flex; gap: 6px; align-items: baseline; font-size: 0.86rem; padding: 3px 0;
+                   font-variant-numeric: tabular-nums; line-height: 1.35; }
+  .slope-num { flex: none; background: var(--yellow); color: #2b2100; border-radius: 50%; width: 1.35rem;
+               height: 1.35rem; display: inline-flex; align-items: center; justify-content: center;
+               font-weight: 700; font-size: 0.78rem; }
+  .slope-del { margin-left: auto; border: none; background: none; color: #888; padding: 0 4px; font-size: 1.1rem; }
+  .slope-hint { font-size: 0.86rem; color: #7a5c00; margin: 4px 0 0; font-weight: 600; }
+  #copy { width: 100%; }
+  #warnings ul { margin: 0; padding: 8px 10px 8px 26px; color: #9a3b00; font-size: 0.85rem; line-height: 1.35; }
+  #warnings li.err { color: #b00020; }
+
+  .legend { display: flex; flex-wrap: wrap; gap: 2px 14px; font-weight: 400; font-size: 0.84rem; color: var(--muted); }
+  .legend label { display: inline-flex; align-items: center; gap: 5px; cursor: pointer; white-space: nowrap; }
+  .legend input { margin: 0 1px 0 0; }
+  .legend label:has(input:not(:checked)) { opacity: 0.55; }
+  .sw { display: inline-block; vertical-align: middle; }
+  .sw.dot { width: 7px; height: 7px; border-radius: 50%; background: var(--blue); }
+  .sw.dot.dot-red { background: var(--red); }
+  .sw.dot.dot-yellow { background: #DDAA33; }
+  .legend label[hidden] { display: none; }
+  .sw.thick { width: 20px; height: 3px; background: var(--blue); }
+  .sw.thin { width: 20px; height: 1.6px; background: #DDAA33; }
+  .sw.red { width: 20px; height: 2.4px; background: var(--red); }
+  .sw.redray { width: 20px; height: 1.6px; background: var(--red); }
+  .sw.blueray { width: 20px; height: 1.6px; background: var(--blue); }
+
+  .plot-bg { fill: #fff; }
+  .plot-frame { fill: none; stroke: #8a929b; stroke-width: 1; }
+  .plot-grid-minor { stroke: #eef0f3; stroke-width: 1; }
+  .plot-grid-major { stroke: #d2d7dd; stroke-width: 1; }
+  .plot-ticklabels text { font-size: 12.5px; fill: #49515a; font-variant-numeric: tabular-nums; }
+  .plot-axislabel { font-size: 13.5px; fill: #252a30; }
+  .plot-annotation { font-weight: 600; }
+  .plot-annotation.halo { paint-order: stroke; stroke: #fff; stroke-width: 4px; stroke-linejoin: round; }
+  .plot-zoombox { fill: rgba(0, 68, 136, 0.08); stroke: var(--blue); stroke-dasharray: 4 3; }
+
+  /* travel-time plot expanded over the whole plot area */
+  .plots.tx-expanded > :not(#tx-panel) { display: none; }
+  .plots.tx-expanded > #tx-panel { grid-column: 1 / -1 !important; grid-row: 1 / -1 !important; }
+  #tx-expand.on { background: var(--soft); font-weight: 600; }
+
+  #copy-dialog { position: fixed; inset: 0; background: rgba(20, 24, 28, 0.35); display: flex;
+                 align-items: center; justify-content: center; z-index: 10; }
+  #copy-dialog[hidden] { display: none; }
+  .dialog-box { background: #fff; border-radius: 8px; padding: 14px 16px; width: min(720px, 92vw);
+                box-shadow: 0 8px 30px rgba(0, 0, 0, 0.25); }
+  .dialog-box p { margin: 0 0 8px; font-size: 0.92rem; }
+  #copy-text { width: 100%; height: 260px; font: 13px/1.4 ui-monospace, Menlo, Consolas, monospace; }
+  .dialog-row { display: flex; align-items: center; gap: 10px; margin-top: 8px; }
+  #copy-status { color: var(--muted); font-size: 0.88rem; }
+  .fatal { color: #b00020; padding: 10px 16px; font-weight: 600; }
+
+  @media (max-height: 820px) and (min-width: 1181px) {
+    .plots { grid-template-rows: minmax(190px, 0.9fr) minmax(300px, 1.4fr); }
+  }
+  @media (max-width: 1180px) {
+    body { min-height: 0; }
+    .app { flex: none; grid-template-columns: 1fr; }
+    .controls { overflow: visible; }
+    .controls-top { position: static; }
+    #layers { display: grid; grid-template-columns: repeat(auto-fill, minmax(330px, 1fr)); gap: 0 10px;
+              align-items: start; }
+    .plots { grid-template-rows: 290px 470px; }
+  }
+  @media (max-width: 720px) {
+    .plots { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto 250px 400px; }
+    #prof-panel { flex: none; height: 230px; }
+    #misfit-panel { max-height: none; }
+    .plots > .panel, .plots > .side-col { grid-column: 1 !important; grid-row: auto !important; }
+  }
+  @media (max-width: 1180px) {
+    .plots.tx-expanded { grid-template-rows: calc(100vh - 24px); }
+  }
+</style>
+</head>
+<body>
+
+<main class="app">
+  <aside class="controls" aria-label="Velocity model">
+    <div class="controls-top">
+    <label class="question-pick">Data for <select id="question" aria-label="Question"></select></label>
+    <div class="actions">
+      <button id="calc" class="primary">Calculate</button>
+      <label title="Recalculate while you move the sliders"><input type="checkbox" id="live" checked> Live</label>
+      <button id="reset" title="Go back to the starting model">Reset model</button>
+    </div>
+    </div>
+    <div id="layers"></div>
+    <div class="panel side" id="tools-panel">
+      <div class="panel-title">Tools</div>
+      <section>
+        <h2>Gradient of the picks</h2>
+        <div class="slope-btns">
+          <button id="slope-btn">Measure Gradient</button>
+          <button id="slope-clear">Clear</button>
+        </div>
+        <div id="slopes"></div>
+      </section>
+    </div>
+  </aside>
+
+  <section class="plots" id="plots">
+    <div class="side-col" style="grid-column: 1; grid-row: 1 / span 2;">
+      <div class="panel" id="prof-panel">
+        <div class="panel-title">Velocity<span class="readout" id="ro-prof"></span></div>
+        <div class="plot" id="plot-prof"></div>
+      </div>
+      <div class="panel side" id="misfit-panel">
+        <div class="panel-title">Misfit (RMS)</div>
+        <section><div id="misfit"></div></section>
+        <section>
+          <button id="copy" title="Copy your model, misfit and gradients as text">Copy summary</button>
+        </section>
+        <div id="warnings" aria-live="polite"></div>
+      </div>
+    </div>
+
+    <div class="panel" style="grid-column: 2; grid-row: 1;">
+      <div class="panel-title">Rays
+        <label><input type="checkbox" id="show-dive" checked> <span class="sw blueray"></span> diving</label>
+        <label><input type="checkbox" id="show-refl" checked> <span class="sw redray"></span> reflected</label>
+        <span class="muted-label" id="ve"></span>
+        <span class="readout" id="ro-rays"></span>
+      </div>
+      <div class="plot" id="plot-rays"></div>
+    </div>
+
+    <div class="panel" id="tx-panel" style="grid-column: 2; grid-row: 2;">
+      <div class="panel-title">Travel times
+        <button id="tx-expand" title="Make the travel-time plot fill the page (Esc to go back)" aria-pressed="false">⤢ Expand</button>
+        <button id="zoom-reset" disabled>Reset zoom</button>
+        <span class="title-hint" id="tx-hint">Drag a box to zoom in; double-click (or <i>Reset zoom</i>) to zoom out.</span>
+        <span class="readout" id="ro-tx"></span>
+      </div>
+      <div class="plot" id="plot-tx"></div>
+      <div class="panel-foot">
+        <span class="legend" id="tx-legend" title="Untick an item to hide it on the plot">
+          <label data-kind="first"><input type="checkbox" data-show="first" checked><i class="sw dot"></i>first-arrival picks</label>
+          <label data-kind="later"><input type="checkbox" data-show="later" checked><i class="sw dot dot-yellow"></i>later-arrival picks</label>
+          <label data-kind="refl"><input type="checkbox" data-show="refl" checked><i class="sw dot dot-red"></i>reflection picks</label>
+          <label><input type="checkbox" data-show="pfirst" checked><i class="sw thick"></i>predicted first arrival</label>
+          <label><input type="checkbox" data-show="plater" checked><i class="sw thin"></i>predicted later arrivals</label>
+          <label><input type="checkbox" data-show="prefl" checked><i class="sw red"></i>predicted reflections</label>
+          <label data-kind="head" title="Head waves travel along the top of a faster layer. They are drawn for reference only: the misfit does not use them."><input type="checkbox" data-show="head" id="show-head"><i class="sw head"></i>predicted head waves</label>
+          <label data-kind="shadow" hidden><input type="checkbox" data-show="shadow" checked><i class="sw shadow"></i>shadow zone</label>
+        </span>
+        <label class="keep-hidden" title="Unticked: every predicted line (and the shadow zone) is shown again whenever the model changes. Ticked: what you have hidden stays hidden.">
+          <input type="checkbox" id="keep-hidden"> keep hidden items hidden when the model changes</label>
+      </div>
+    </div>
+  </section>
+</main>
+
+<div id="copy-dialog" hidden>
+  <div class="dialog-box" role="dialog" aria-label="Model summary">
+    <p>Your summary is below. If it was not copied automatically, select it and press Ctrl+C (Cmd+C on a Mac).</p>
+    <textarea id="copy-text" readonly></textarea>
+    <div class="dialog-row"><button id="copy-close">Close</button><span id="copy-status"></span></div>
+  </div>
+</div>
+
+<noscript><p class="fatal">This page needs JavaScript.</p></noscript>
+<script src="data/questions.js"></script>
+<script src="raytracer.js"></script>
+<script src="plot.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
