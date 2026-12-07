@@ -1,2 +1,6 @@
 *.DS*
 *.idea*
+
+# Ray-tracer app: hidden model and answer key (never publish)
+teaching/raytracer/private/
+__pycache__/
