@@ -654,6 +654,13 @@
       html += '<div class="mis-miss">' + m.nMiss + (m.nMiss > 1 ? ' picks have' : ' pick has') +
         ' no predicted arrival; each counts as a ' + RT.MISS_RESIDUAL + ' s residual.</div>';
     }
+    if (m.nPhantom) {
+      var what = [['first', m.first], ['later', m.later], ['reflected', m.refl]]
+        .filter(function (k) { return k[1] && k[1].nPhantom; })
+        .map(function (k) { return k[1].nPhantom + ' ' + k[0]; });
+      html += '<div class="mis-miss">' + m.nPhantom + (m.nPhantom > 1 ? ' predicted arrivals have' : ' predicted arrival has') +
+        ' no pick (' + what.join(', ') + '); each counts as a ' + RT.MISS_RESIDUAL + ' s residual.</div>';
+    }
     html += '<div class="mis-note">Root-mean-square of the differences between the picks and your predictions.</div>';
     if (isStale()) html += '<div class="mis-stale">This is for the model you last calculated.</div>';
     box.innerHTML = html;
@@ -694,7 +701,8 @@
       if (DATA) {
         var ms = RT.misfit(pred, DATA, 'rms');
         lines.push('Misfit (RMS): ' + fmt(ms.value, 3) + ' s (' + ms.n + ' picks, ' + ms.nMiss +
-          ' with no predicted arrival)');
+          ' with no predicted arrival, ' + ms.nPhantom +
+          ' predicted arrivals with no pick)');
       }
     }
     if (state.slopes.length) {

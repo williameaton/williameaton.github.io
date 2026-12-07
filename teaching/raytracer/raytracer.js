@@ -41,7 +41,13 @@
   // ---------------------------------------------------------------------------
   var G_ZERO = 1e-12;       // |gradient| (1/s) below this counts as constant velocity
   var JUMP_ZERO = 1e-9;     // velocity jump (km/s) below this: continuous, no reflection
-  var MISS_RESIDUAL = 1.0;  // s: residual counted for a pick with no predicted arrival
+  var MISS_RESIDUAL = 1.0;  // s: residual counted for a pick with no predicted arrival, and for a
+                            // predicted arrival with no pick (a 'phantom')
+  // How the picks were made (make_data.py uses the same rules), so that a predicted arrival the
+  // picker would have skipped is not counted as a phantom:
+  var LATER_SEPARATION = 0.1;  // s: a later arrival is picked only this long after the previous one
+  var REFL_SEPARATION = 0.3;   // s: a reflection is picked only this long after the first arrival
+  var REFL_END_MARGIN = 2.0;   // km: ... and only this far short of the end of its branch
   var EDGE = 1e-12;         // relative step inside qLo, for a branch whose first ray lands at infinity
   var REFL_EDGE = 1e-15;    // the same at the grazing end of a reflection branch, where
                             // X(p) has a square-root singularity (1e-15 -> ~1e-5 km short)
@@ -696,7 +702,7 @@
 
   /**
    * Misfit between a prediction and the observed picks.
-   * data: {sigma, picks: [{x, t, kind: 'first'|'later'|'refl', ev, s}]}; s
+   * data: {sigma, later, picks: [{x, t, kind: 'first'|'later'|'refl', ev, s}]}; s
    * (optional) is a pick's own uncertainty (s), otherwise data.sigma is used.
    * norm: 'rms' (L2), 'l1' (mean absolute) or 'chi2' (chi-squared / N).
    *
@@ -709,6 +715,18 @@
    * with one predicted reflection branch; events and branches are paired one
    * to one, pairing as many as possible, so that the total misfit is smallest.
    * A pick with no predicted arrival counts as a residual of MISS_RESIDUAL s.
+   *
+   * Phantoms: a predicted arrival with no pick also counts as a residual of
+   * MISS_RESIDUAL s. At every station (distinct pick distance x):
+   *  - a predicted first arrival where there is no first-arrival pick;
+   *  - if later arrivals were picked (data.later), each pickable later arrival
+   *    (diving/direct, at least LATER_SEPARATION after the previous pickable
+   *    arrival) beyond the number of later picks;
+   *  - for each predicted reflection branch paired with no observed event: one
+   *    where X < xEnd - REFL_END_MARGIN and the reflection comes at least
+   *    REFL_SEPARATION after the predicted first arrival (or there is none).
+   * The event-branch pairing counts the phantoms of the branches it leaves
+   * unpaired. value is over the picks and the phantoms; n counts the picks.
    */
   function misfit(pred, data, norm) {
     norm = norm || 'rms';
@@ -721,11 +739,34 @@
     }
     var res = new Array(picks.length);
 
+    // the predicted diving/direct arrivals at every station, once
+    var arrAt = Object.create(null), stx = [], nFirstAt = Object.create(null), nLaterAt = Object.create(null);
+    picks.forEach(function (pk) {
+      var key = String(pk.x);
+      if (!(key in arrAt)) { arrAt[key] = allArrivalsAt(pred, pk.x); stx.push(key); }
+      if (pk.kind === 'first') nFirstAt[key] = (nFirstAt[key] || 0) + 1;
+      if (pk.kind === 'later') nLaterAt[key] = (nLaterAt[key] || 0) + 1;
+    });
+
     picks.forEach(function (pk, i) {
       if (pk.kind !== 'first') return;
-      var fa = firstArrivalAt(pred, pk.x);
+      var fa = arrAt[String(pk.x)][0];
       res[i] = fa ? {r: pk.t - fa.t, miss: false, phase: fa.label, tPred: fa.t}
                   : {r: MISS_RESIDUAL, miss: true, phase: null, tPred: NaN};
+    });
+
+    // phantom first and later arrivals
+    var phFirst = 0, phLater = 0;
+    stx.forEach(function (key) {
+      var arr = arrAt[key];
+      if (!arr.length) return;
+      if (!nFirstAt[key]) phFirst++;
+      if (!data.later) return;
+      var kept = 0, last = arr[0].t;
+      for (var j = 1; j < arr.length; j++) {
+        if (arr[j].t - last >= LATER_SEPARATION) { kept++; last = arr[j].t; }
+      }
+      phLater += Math.max(0, kept - (nLaterAt[key] || 0));
     });
 
     // Later arrivals, station by station
@@ -737,7 +778,7 @@
       stations[key].push(i);
     });
     sxs.forEach(function (key) {
-      var ii = stations[key], cand = allArrivalsAt(pred, picks[ii[0]].x).slice(1);
+      var ii = stations[key], cand = arrAt[key].slice(1);
       var nP = Math.min(ii.length, cand.length), bestL = {cost: Infinity, pick: null};
       var taken = cand.map(function () { return false; });
       (function search(m, paired, cost, pick) {
@@ -787,7 +828,19 @@
       events[ev].forEach(function (i) { c += loss(MISS_RESIDUAL, picks[i]); });
       return c;
     });
-
+    // phantom count of each branch, should it be left unpaired (only possible with more branches than events)
+    var phantomOf = B.map(function (br) {
+      if (B.length <= order.length) return 0;
+      var n = 0;
+      stx.forEach(function (key) {
+        var X = Number(key);
+        if (!(X < br.xEnd - REFL_END_MARGIN)) return;
+        var a = reflectionAt(pred, br, X), fa = arrAt[key][0];
+        if (a && (!fa || a.t - fa.t >= REFL_SEPARATION)) n++;
+      });
+      return n;
+    });
+    var phLoss = loss(MISS_RESIDUAL, {});
     // One-to-one pairing of events with branches (-1: no branch). As many events
     // as possible are paired (min of the two counts), so a predicted reflection
     // always counts against the observed event it is closest to; among those
@@ -796,7 +849,11 @@
     var best = {cost: Infinity, pick: []}, used = B.map(function () { return false; });
     (function search(e, paired, cost, pick) {
       if (cost >= best.cost) return;
-      if (e === order.length) { best = {cost: cost, pick: pick.slice()}; return; }
+      if (e === order.length) {
+        for (var u = 0; u < B.length; u++) if (!used[u]) cost += phantomOf[u] * phLoss;
+        if (cost < best.cost) best = {cost: cost, pick: pick.slice()};
+        return;
+      }
       for (var b = 0; b < B.length; b++) {
         if (used[b]) continue;
         used[b] = true; pick.push(b);
@@ -810,7 +867,10 @@
       }
     })(0, 0, 0, []);
 
-    var assignment = Object.create(null);
+    var assignment = Object.create(null), pairedB = B.map(function () { return false; });
+    best.pick.forEach(function (b) { if (b >= 0) pairedB[b] = true; });
+    var phRefl = 0;
+    B.forEach(function (br, b) { if (!pairedB[b]) phRefl += phantomOf[b]; });
     order.forEach(function (ev, e) {
       var b = best.pick[e];
       assignment[ev] = b >= 0 ? B[b].label : null;
@@ -820,7 +880,7 @@
       });
     });
 
-    function summarise(filter) {
+    function summarise(filter, nPh) {
       var n = 0, sum = 0, miss = 0;
       picks.forEach(function (pk, i) {
         if (!filter(pk) || !res[i]) return;
@@ -828,17 +888,18 @@
         if (res[i].miss) miss++;
         sum += loss(res[i].r, pk);
       });
+      sum += nPh * phLoss;
       var value = NaN;
-      if (n > 0) value = norm === 'rms' ? Math.sqrt(sum / n) : sum / n;
-      return {value: value, n: n, nMiss: miss};
+      if (n + nPh > 0) value = norm === 'rms' ? Math.sqrt(sum / (n + nPh)) : sum / (n + nPh);
+      return {value: value, n: n, nMiss: miss, nPhantom: nPh};
     }
-    var all = summarise(function () { return true; });
+    var all = summarise(function () { return true; }, phFirst + phLater + phRefl);
     return {
       norm: norm,
-      value: all.value, n: all.n, nMiss: all.nMiss,
-      first: summarise(function (pk) { return pk.kind === 'first'; }),
-      later: summarise(function (pk) { return pk.kind === 'later'; }),
-      refl: summarise(function (pk) { return pk.kind === 'refl'; }),
+      value: all.value, n: all.n, nMiss: all.nMiss, nPhantom: all.nPhantom,
+      first: summarise(function (pk) { return pk.kind === 'first'; }, phFirst),
+      later: summarise(function (pk) { return pk.kind === 'later'; }, phLater),
+      refl: summarise(function (pk) { return pk.kind === 'refl'; }, phRefl),
       residuals: res,
       assignment: assignment
     };
@@ -866,6 +927,9 @@
     rayFan: rayFan,
     misfit: misfit,
     MISS_RESIDUAL: MISS_RESIDUAL,
+    LATER_SEPARATION: LATER_SEPARATION,
+    REFL_SEPARATION: REFL_SEPARATION,
+    REFL_END_MARGIN: REFL_END_MARGIN,
     JUMP_ZERO: JUMP_ZERO
   };
 }));
