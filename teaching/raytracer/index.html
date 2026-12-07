@@ -76,8 +76,10 @@
   .panel-title .muted-label { font-weight: 400; font-size: 0.85rem; color: var(--muted); }
   .title-hint { font-weight: 400; font-size: 0.82rem; color: var(--muted); min-width: 0; flex: 0 1 auto;
                 white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .keep-hidden { margin-left: auto; display: inline-flex; align-items: center; gap: 5px; cursor: pointer; white-space: nowrap; }
-  .keep-hidden input { margin: 0 1px 0 0; }
+  .foot-opts { margin-left: auto; display: inline-flex; flex-wrap: wrap; justify-content: flex-end; gap: 2px 16px; }
+  .foot-opt { display: inline-flex; align-items: center; gap: 5px; cursor: pointer; white-space: nowrap; }
+  .foot-opt input { margin: 0 1px 0 0; }
+  .legend.pred-off label[data-pred] { opacity: 0.4; }
   .readout { margin-left: auto; flex: none; font-weight: 400; font-size: 0.85rem; color: var(--muted);
              font-variant-numeric: tabular-nums; }
   .plot { flex: 1; min-height: 0; position: relative; }
@@ -248,14 +250,18 @@
           <label data-kind="first"><input type="checkbox" data-show="first" checked><i class="sw dot"></i>first-arrival picks</label>
           <label data-kind="later"><input type="checkbox" data-show="later" checked><i class="sw dot dot-yellow"></i>later-arrival picks</label>
           <label data-kind="refl"><input type="checkbox" data-show="refl" checked><i class="sw dot dot-red"></i>reflection picks</label>
-          <label><input type="checkbox" data-show="pfirst" checked><i class="sw thick"></i>predicted first arrival</label>
-          <label><input type="checkbox" data-show="plater" checked><i class="sw thin"></i>predicted later arrivals</label>
-          <label><input type="checkbox" data-show="prefl" checked><i class="sw red"></i>predicted reflections</label>
-          <label data-kind="head" title="Head waves travel along the top of a faster layer. They are drawn for reference only: the misfit does not use them."><input type="checkbox" data-show="head" id="show-head"><i class="sw head"></i>predicted head waves</label>
-          <label data-kind="shadow" hidden><input type="checkbox" data-show="shadow" checked><i class="sw shadow"></i>shadow zone</label>
+          <label data-pred><input type="checkbox" data-show="pfirst" checked><i class="sw thick"></i>predicted first arrival</label>
+          <label data-pred><input type="checkbox" data-show="plater" checked><i class="sw thin"></i>predicted later arrivals</label>
+          <label data-pred><input type="checkbox" data-show="prefl" checked><i class="sw red"></i>predicted reflections</label>
+          <label data-kind="head" data-pred title="Head waves travel along the top of a faster layer. They are drawn for reference only: the misfit does not use them."><input type="checkbox" data-show="head" id="show-head"><i class="sw head"></i>predicted head waves</label>
+          <label data-kind="shadow" data-pred hidden><input type="checkbox" data-show="shadow" checked><i class="sw shadow"></i>shadow zone</label>
         </span>
-        <label class="keep-hidden" title="Unticked: every predicted line (and the shadow zone) is shown again whenever the model changes. Ticked: what you have hidden stays hidden.">
-          <input type="checkbox" id="keep-hidden"> keep hidden items hidden when the model changes</label>
+        <span class="foot-opts">
+          <label class="foot-opt" title="Hide every predicted line, head wave and shadow zone, to look at the picks alone. Untick to bring back the ones ticked in the legend.">
+            <input type="checkbox" id="hide-pred"> hide all predictions</label>
+          <label class="foot-opt" title="Unticked: every predicted line (and the shadow zone) is shown again whenever the model changes. Ticked: what you have hidden stays hidden.">
+            <input type="checkbox" id="keep-hidden"> keep hidden items hidden when the model changes</label>
+        </span>
       </div>
     </div>
   </section>

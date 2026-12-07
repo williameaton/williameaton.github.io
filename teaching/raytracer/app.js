@@ -51,6 +51,7 @@
     showRefl: true,
     showHead: false,     // head waves: drawn only when ticked; never in the misfit
     keepHidden: false,
+    hidePred: false,     // 'hide all predictions': no predicted line, head wave or shadow zone on the travel-time plot
     txExpanded: false,   // the travel-time plot fills the plot area   // false: the predicted items are all ticked again whenever the model changes
     show: {first: true, later: true, refl: true,       // travel-time legend tick boxes: picks ...
            pfirst: true, plater: true, prefl: true, shadow: true},   // ... and predictions, which are
@@ -249,6 +250,7 @@
     var pred = RT.predict(layers, {xmax: CFG.xmax});
     if (key !== state.calcKey && !state.keepHidden) {   // a new model: show every predicted item again
       PRED_ITEMS.forEach(function (k) { state.show[k] = true; });
+      state.hidePred = false;
       syncLegend();
     }
     state.pred = pred;
@@ -433,7 +435,7 @@
     var fade = isStale() ? 0.3 : 1, P = state.pred;
     // predicted shadow zones (no diving or direct wave arrives): grey bands over all times, under everything
     var zones = P && !P.errors.length ? RT.shadowZones(P) : [];
-    if (state.show.shadow) zones.forEach(function (zn) {
+    if (state.show.shadow && !state.hidePred) zones.forEach(function (zn) {
       traces.push({x: [zn.x0, zn.x1, zn.x1, zn.x0], y: [-1e4, -1e4, 1e4, 1e4], fill: 'toself',
                    fillcolor: '#888888', opacity: 0.3 * fade, mode: 'none'});
       var xr0 = plots.tx.xr, yr0 = plots.tx.yr, a = Math.max(zn.x0, xr0[0]), b = Math.min(zn.x1, xr0[1]);
@@ -451,7 +453,7 @@
                                      mode: 'markers', marker: {symbol: 'circle', size: PICK_SIZE, color: k[1]}});
       });
     }
-    if (P && !P.errors.length) {
+    if (P && !P.errors.length && !state.hidePred) {
       // thin lines, so the picks of the same colour still show either side of a good fit
       var curve = function (x, t, color, width, opacity) {
         traces.push({x: x, y: t, mode: 'lines', line: {color: color, width: width}, opacity: opacity});
@@ -622,6 +624,8 @@
       var k = box.getAttribute('data-show');
       box.checked = k === 'head' ? state.showHead : state.show[k] !== false;
     });
+    $('hide-pred').checked = state.hidePred;
+    $('tx-legend').classList.toggle('pred-off', state.hidePred);
   }
 
   // ---------------------------------------------------------------------------
@@ -887,11 +891,21 @@
     syncLegend();
     $('keep-hidden').checked = state.keepHidden;
     $('keep-hidden').addEventListener('change', function () { state.keepHidden = $('keep-hidden').checked; });
+    $('hide-pred').addEventListener('change', function () {
+      state.hidePred = $('hide-pred').checked;
+      syncLegend();
+      drawTX();
+    });
     $('tx-legend').addEventListener('change', function (e) {
       var k = e.target && e.target.getAttribute('data-show');
       if (!k) return;
       if (k === 'head') { state.showHead = e.target.checked; drawRays(); }
       else state.show[k] = e.target.checked;
+      // ticking a prediction while 'hide all predictions' is on: show the predictions again
+      if (e.target.checked && state.hidePred && e.target.parentNode.hasAttribute('data-pred')) {
+        state.hidePred = false;
+        syncLegend();
+      }
       drawTX();
     });
     $('live').addEventListener('change', function () {
